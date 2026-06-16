@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>3DCAM — CNC Toolpath Generator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@700;800;900&family=Roboto:wght@400;500;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="css/ooznest.css" />
+  <style>
+    /* 3DCAM-specific overrides on top of Ooznest theme */
+    #ui-sidebar { width: 380px; min-width: 380px; overflow-y: auto; background: var(--oz-white); }
+    .modal-oz .modal-content { border-radius: var(--oz-r-md); box-shadow: var(--oz-shadow-lg); }
+    .panel-card { background: var(--oz-white); border-radius: var(--oz-r-md); box-shadow: var(--oz-shadow-sm); padding: 14px; }
+    .panel-card-title { font-family: 'Nunito', 'Inter', sans-serif; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: var(--oz-teal-brand); margin-bottom: 8px; }
+    .form-group { margin-bottom: 8px; }
+    .form-group label { font-family: 'Nunito', 'Inter', sans-serif; font-size: 11px; font-weight: 700; color: var(--oz-grey-mid); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; display: block; }
+    .form-group .input-group-text { background: var(--oz-teal-xlight); color: var(--oz-teal-brand); font-weight: 700; font-size: 11px; border: 1.5px solid var(--oz-teal-xlight); border-radius: var(--oz-r-xs) 0 0 var(--oz-r-xs); }
+    .stat-chip { background: var(--oz-teal-xlight); border-radius: var(--oz-r-xs); padding: 6px 10px; text-align: center; }
+    .stat-chip .stat-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--oz-grey-mid); }
+    .stat-chip .stat-value { font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 800; color: var(--oz-teal-brand); }
+    .resize-input { max-width: 100px; }
+    select.form-oz, input.form-oz { border-radius: var(--oz-r-xs); border: 1.5px solid var(--oz-teal-xlight); color: var(--oz-grey-dark); background: var(--oz-bg-panel); font-family: 'Nunito', 'Inter', sans-serif; padding: 6px 10px; }
+    select.form-oz:focus, input.form-oz:focus { border-color: var(--oz-teal-mid); box-shadow: 0 0 0 3px rgba(68, 157, 159, 0.12); background: white; outline: none; }
+  </style>
+</head>
+<body>
+<div class="app-container">
+
+  <!-- Sidebar -->
+  <div class="machine-sidebar open" id="ui-sidebar" style="position:relative;transform:none;">
+    <div style="background:var(--oz-teal-brand);color:white;padding:10px 14px;font-family:'Nunito',sans-serif;font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;flex-shrink:0;">
+      <i class="bi bi-cpu"></i> 3DCAM
+      <span style="font-size:10px;font-weight:400;color:var(--oz-teal-light);margin-left:auto;">CNC Toolpath Engine</span>
+    </div>
+    <div id="machine-controls" style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:10px;">
+
+      <!-- Load File -->
+      <div class="panel-card">
+        <div class="panel-card-title"><i class="bi bi-filetype-stl me-1"></i> Model</div>
+        <button id="loadBtn" class="btn btn-secondary btn-sm w-100"><i class="bi bi-upload me-1"></i> Load STL</button>
+        <input id="file" type="file" accept=".stl" class="d-none" />
+      </div>
+
+      <!-- CAM Mode -->
+      <div class="panel-card">
+        <div class="panel-card-title"><i class="bi bi-gear me-1"></i> Operation</div>
+        <div class="form-group">
+          <label>Mode</label>
+          <select id="mode" class="form-oz w-100">
+            <option value="finish">3D Raster Finish (Ballnose)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Tool Type</label>
+          <select id="toolType" class="form-oz w-100" disabled>
+            <option value="ballnose">Ballnose</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Tool Parameters -->
+      <div class="panel-card">
+        <div class="panel-card-title"><i class="bi bi-rulers me-1"></i> Tool</div>
+        <div class="row g-1">
+          <div class="col-6">
+            <div class="form-group">
+              <label>Diameter</label>
+              <div class="input-group input-group-sm">
+                <input id="dia" type="number" value="6" step="0.1" class="form-oz form-control-sm" />
+                <span class="input-group-text">mm</span>
+              </div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="form-group">
+              <label>Stepover</label>
+              <div class="input-group input-group-sm">
+                <input id="stepover" type="number" value="0.5" step="0.05" class="form-oz form-control-sm" />
+                <span class="input-group-text">mm</span>
+              </div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="form-group">
+              <label>Stepdown</label>
+              <div class="input-group input-group-sm">
+                <input id="stepdown" type="number" value="1" step="0.1" class="form-oz form-control-sm" />
+                <span class="input-group-text">mm</span>
+              </div>
+            </div>
+          </div>
+          <div class="col-6" id="dirGroup">
+            <div class="form-group">
+              <label>Direction</label>
+              <select id="dir" class="form-oz form-select-sm">
+                <option value="x">X (scan along Y)</option>
+                <option value="y">Y (scan along X)</option>
+              </select>
+            </div>
+          </div>
+          <div class="col-6" id="marginGroup">
+            <div class="form-group">
+              <label>Margin</label>
+              <div class="input-group input-group-sm">
+                <input id="margin" type="number" value="0" step="0.1" class="form-oz form-control-sm" />
+                <span class="input-group-text">mm</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="form-group" id="stockGroup">
+          <label>Stock Allowance</label>
+          <div class="input-group input-group-sm">
+            <input id="stockAllow" type="number" value="0.2" step="0.01" class="form-oz form-control-sm" style="max-width:100px;" />
+            <span class="input-group-text">mm</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <button id="genBtn" class="btn btn-primary btn-sm w-100"><i class="bi bi-cogs me-1"></i> Generate Toolpaths</button>
+      <div class="row g-1">
+        <div class="col-3"><button id="resizeBtn" class="btn btn-ghost btn-sm w-100"><i class="bi bi-arrows-angle-expand"></i> Resize</button></div>
+        <div class="col-3"><button id="rotateBtn" class="btn btn-ghost btn-sm w-100"><i class="bi bi-arrow-repeat"></i> Rotate</button></div>
+        <div class="col-3"><button id="centerBtn" class="btn btn-ghost btn-sm w-100"><i class="bi bi-crosshair"></i> Center</button></div>
+        <div class="col-3"><button id="viewTopBtn" class="btn btn-ghost btn-sm w-100"><i class="bi bi-eye"></i> Top View</button></div>
+      </div>
+      <button id="exportBtn" class="btn btn-secondary btn-sm w-100"><i class="bi bi-file-earmark-code me-1"></i> Export G-code</button>
+
+      <!-- Stats -->
+      <div id="statsRow" class="row g-1" style="display:none;">
+        <div class="col-3"><div class="stat-chip"><div class="stat-label">Paths</div><div class="stat-value" id="statPaths">0</div></div></div>
+        <div class="col-3"><div class="stat-chip"><div class="stat-label">Points</div><div class="stat-value" id="statPoints">0</div></div></div>
+        <div class="col-3"><div class="stat-chip"><div class="stat-label">Length</div><div class="stat-value" id="statLength">0</div></div></div>
+        <div class="col-3"><div class="stat-chip"><div class="stat-label">Time</div><div class="stat-value" id="statTime">0</div></div></div>
+      </div>
+
+      <!-- G-code Preview -->
+      <div class="flex-grow-1" style="min-height:80px;">
+        <label class="panel-card-title"><i class="bi bi-code-slash me-1"></i> G-code Preview</label>
+        <textarea id="gcode" readonly class="w-100" style="height:100%;min-height:60px;resize:vertical;font-family:'JetBrains Mono',monospace;font-size:11px;background:var(--oz-white);border:1.5px solid var(--oz-teal-xlight);border-radius:var(--oz-r-xs);padding:6px;color:var(--oz-grey-dark);"></textarea>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Viewer -->
+  <div id="viewer-view" style="flex:1;position:relative;overflow:hidden;">
+    <div id="viewer" style="width:100%;height:100%;"></div>
+    <div class="viewer-controls">
+      <button id="viewTopBtnOverlay" class="overlay-btn" title="Top View"><i class="bi bi-arrow-down-circle"></i> Top</button>
+    </div>
+    <div class="viewer-controls-left">
+      <div style="font-family:'Nunito',sans-serif;font-size:10px;font-weight:800;color:var(--oz-teal-brand);background:rgba(255,255,255,0.85);backdrop-filter:blur(8px);padding:6px 12px;border-radius:var(--oz-r-sm);box-shadow:var(--oz-shadow-md);">
+        <i class="bi bi-mouse"></i> Pan · Rotate · Zoom
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Progress Modal -->
+<div class="modal fade modal-oz" id="progressModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header" style="border-bottom:2px solid var(--oz-teal-xlight);"><h5 class="modal-title" id="progressTitle" style="font-family:'Nunito',sans-serif;font-weight:800;color:var(--oz-teal-brand);">Processing...</h5></div>
+      <div class="modal-body">
+        <div class="progress" style="background:var(--oz-teal-xlight);height:24px;border-radius:var(--oz-r-xs);">
+          <div id="progressBar" class="progress-bar" style="background:var(--oz-primary);width:0%;border-radius:var(--oz-r-xs);font-weight:700;font-size:11px;"></div>
+        </div>
+        <p id="progressText" class="mt-2 mb-0 small" style="color:var(--oz-grey-mid);font-weight:600;"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Error Modal -->
+<div class="modal fade modal-oz" id="errorModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header" style="border-bottom:2px solid #fecaca;background:#fef2f2;"><h5 class="modal-title" style="color:#dc2626;font-family:'Nunito',sans-serif;font-weight:800;">Error</h5></div>
+      <div class="modal-body" id="errorText" style="color:var(--oz-grey-dark);font-size:13px;"></div>
+      <div class="modal-footer" style="border-top:none;"><button type="button" class="btn btn-danger btn-sm" data-bs-dismiss="modal">Close</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Resize Modal -->
+<div class="modal fade modal-oz" id="resizeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header" style="border-bottom:2px solid var(--oz-teal-xlight);"><h5 class="modal-title" style="font-family:'Nunito',sans-serif;font-weight:800;color:var(--oz-teal-brand);">Resize Model</h5></div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Width (X)</label>
+          <div class="input-group input-group-sm">
+            <input id="resizeW" type="number" step="0.001" class="form-oz form-control-sm resize-input" />
+            <span class="input-group-text">mm</span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Length (Y)</label>
+          <div class="input-group input-group-sm">
+            <input id="resizeL" type="number" step="0.001" class="form-oz form-control-sm resize-input" />
+            <span class="input-group-text">mm</span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Height (Z)</label>
+          <div class="input-group input-group-sm">
+            <input id="resizeH" type="number" step="0.001" class="form-oz form-control-sm resize-input" />
+            <span class="input-group-text">mm</span>
+          </div>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="resizeLinked" checked />
+          <label class="form-check-label" for="resizeLinked" style="font-size:12px;font-weight:700;color:var(--oz-grey-dark);">Link dimensions (maintain aspect ratio)</label>
+        </div>
+      </div>
+      <div class="modal-footer" style="border-top:none;">
+        <button type="button" class="btn btn-ghost btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="resizeApplyBtn">Apply</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Rotation Modal -->
+<div class="modal fade modal-oz" id="rotateModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header" style="border-bottom:2px solid var(--oz-teal-xlight);"><h5 class="modal-title" style="font-family:'Nunito',sans-serif;font-weight:800;color:var(--oz-teal-brand);">Rotate Model</h5></div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>X Rotation</label>
+          <div class="input-group input-group-sm">
+            <button class="btn btn-ghost btn-sm rot-inc" data-axis="x" data-amount="-45" style="width:48px;">-45°</button>
+            <input id="rotXInput" type="number" step="1" class="form-oz form-control-sm text-center" style="flex:1;" />
+            <button class="btn btn-ghost btn-sm rot-inc" data-axis="x" data-amount="45" style="width:48px;">+45°</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Y Rotation</label>
+          <div class="input-group input-group-sm">
+            <button class="btn btn-ghost btn-sm rot-inc" data-axis="y" data-amount="-45" style="width:48px;">-45°</button>
+            <input id="rotYInput" type="number" step="1" class="form-oz form-control-sm text-center" style="flex:1;" />
+            <button class="btn btn-ghost btn-sm rot-inc" data-axis="y" data-amount="45" style="width:48px;">+45°</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Z Rotation</label>
+          <div class="input-group input-group-sm">
+            <button class="btn btn-ghost btn-sm rot-inc" data-axis="z" data-amount="-45" style="width:48px;">-45°</button>
+            <input id="rotZInput" type="number" step="1" class="form-oz form-control-sm text-center" style="flex:1;" />
+            <button class="btn btn-ghost btn-sm rot-inc" data-axis="z" data-amount="45" style="width:48px;">+45°</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="border-top:none;">
+        <button type="button" class="btn btn-ghost btn-sm" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-danger btn-sm" id="rotResetBtn">Reset</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index:1055">
+  <div id="completionToast" class="toast align-items-center border-0" role="alert" aria-live="assertive" aria-atomic="true" style="background:var(--oz-primary) !important;color:white;border-radius:var(--oz-r-sm);">
+    <div class="d-flex"><div class="toast-body" id="completionText" style="font-weight:700;">Completed!</div>
+    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.161.0/build/three.module.min.js",
+    "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MOUSE } from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+// ---- Renderer ----
+const container = document.getElementById('viewer');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+function resizeRenderer() {
+  const rect = container.getBoundingClientRect();
+  renderer.setSize(rect.width, rect.height);
+}
+resizeRenderer();
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+// ---- Scene ----
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xEBEFEF);
+
+let frustumSize = 400;
+const aspect = () => {
+  const rect = container.getBoundingClientRect();
+  return rect.width / rect.height || 1;
+};
+const camera = new THREE.OrthographicCamera(-frustumSize * aspect() / 2, frustumSize * aspect() / 2, frustumSize / 2, -frustumSize / 2, 0.01, 10000);
+camera.up.set(0, 0, 1);
+camera.position.set(200, 200, 200);
+camera.lookAt(0, 0, 0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE };
+controls.screenSpacePanning = true;
+
+// Grid
+const gridHelper = new THREE.GridHelper(400, 40, 0xB0CACF, 0xD0DFE2);
+gridHelper.rotation.x = Math.PI / 2;
+scene.add(gridHelper);
+
+const light = new THREE.DirectionalLight(0xffffff, 1.2);
+light.position.set(1, 2, 3);
+scene.add(light);
+scene.add(new THREE.AmbientLight(0x8899aa));
+
+// Groups
+const meshGroup = new THREE.Group(); scene.add(meshGroup);
+const pathGroup = new THREE.Group(); scene.add(pathGroup);
+const bboxGroup = new THREE.Group(); scene.add(bboxGroup);
+
+// ---- UI refs ----
+const fileInput = document.getElementById('file');
+const loadBtn = document.getElementById('loadBtn');
+const modeSelect = document.getElementById('mode');
+const toolTypeSelect = document.getElementById('toolType');
+const diaInput = document.getElementById('dia');
+const stepoverInput = document.getElementById('stepover');
+const marginInput = document.getElementById('margin');
+const stepdownInput = document.getElementById('stepdown');
+const dirInput = document.getElementById('dir');
+const stockAllowInput = document.getElementById('stockAllow');
+const resizeBtn = document.getElementById('resizeBtn');
+const resizeModal = new bootstrap.Modal(document.getElementById('resizeModal'));
+const resizeW = document.getElementById('resizeW');
+const resizeL = document.getElementById('resizeL');
+const resizeH = document.getElementById('resizeH');
+const resizeLinked = document.getElementById('resizeLinked');
+const resizeApplyBtn = document.getElementById('resizeApplyBtn');
+const rotateBtn = document.getElementById('rotateBtn');
+const rotateModal = new bootstrap.Modal(document.getElementById('rotateModal'));
+const rotXInput = document.getElementById('rotXInput');
+const rotYInput = document.getElementById('rotYInput');
+const rotZInput = document.getElementById('rotZInput');
+const rotResetBtn = document.getElementById('rotResetBtn');
+const genBtn = document.getElementById('genBtn');
+const exportBtn = document.getElementById('exportBtn');
+const viewTopBtn = document.getElementById('viewTopBtn');
+const viewTopBtnOverlay = document.getElementById('viewTopBtnOverlay');
+const gcodeArea = document.getElementById('gcode');
+const dirGroup = document.getElementById('dirGroup');
+const marginGroup = document.getElementById('marginGroup');
+const stockGroup = document.getElementById('stockGroup');
+const statsRow = document.getElementById('statsRow');
+const statPaths = document.getElementById('statPaths');
+const statPoints = document.getElementById('statPoints');
+const statLength = document.getElementById('statLength');
+const statTime = document.getElementById('statTime');
+
+let loadedMesh = null;
+let meshBounds = null;
+let lastPaths = [];
+let lastPathData = [];
+let lastGenStart = 0;
+let originalGeometry = null;
+let rotX = 0, rotY = 0, rotZ = 0;
+let centeringOffset = new THREE.Vector3();
+
+// ---- Mode UI ----
+function updateUI() {
+  dirGroup.style.display = 'block';
+  marginGroup.style.display = 'block';
+  stockGroup.style.display = 'none';
+}
+updateUI();
+
+loadBtn.addEventListener('click', () => fileInput.click());
+
+// ---- Animate ----
+function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); }
+animate();
+
+// ---- Resize ----
+function onResize() {
+  const rect = container.getBoundingClientRect();
+  const a = rect.width / rect.height || 1;
+  camera.left = -frustumSize * a / 2;
+  camera.right = frustumSize * a / 2;
+  camera.top = frustumSize / 2;
+  camera.bottom = -frustumSize / 2;
+  camera.updateProjectionMatrix();
+  resizeRenderer();
+}
+window.addEventListener('resize', onResize);
+
+function fitIsometric(center, size) {
+  const a = container.getBoundingClientRect().width / container.getBoundingClientRect().height || 1;
+  frustumSize = Math.max(size, 1) * 1.25;
+  camera.left = -frustumSize * a / 2;
+  camera.right = frustumSize * a / 2;
+  camera.top = frustumSize / 2;
+  camera.bottom = -frustumSize / 2;
+  camera.updateProjectionMatrix();
+  const d = Math.max(size, 1) * 1.8;
+  camera.position.set(center.x + d, center.y + d, center.z + d * 0.6);
+  camera.up.set(0, 0, 1);
+  camera.lookAt(center);
+  controls.target.copy(center);
+  controls.update();
+}
+
+function setCameraTop(center, size) {
+  const a = container.getBoundingClientRect().width / container.getBoundingClientRect().height || 1;
+  frustumSize = Math.max(size, 1) * 1.25;
+  camera.left = -frustumSize * a / 2;
+  camera.right = frustumSize * a / 2;
+  camera.top = frustumSize / 2;
+  camera.bottom = -frustumSize / 2;
+  camera.updateProjectionMatrix();
+  camera.position.set(center.x, center.y, center.z + Math.max(size, 1) * 2.5);
+  camera.up.set(0, 0, 1);
+  camera.lookAt(center);
+  controls.target.copy(center);
+  controls.update();
+}
+
+// ---- File loading ----
+fileInput.addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => parseSTL(ev.target.result);
+  reader.readAsArrayBuffer(f);
+});
+
+function parseSTL(buffer) {
+  clearAll();
+  const loader = new STLLoader();
+  let geom;
+  try { geom = loader.parse(buffer); } catch (e) { showError('Failed to parse STL: ' + e.message); return; }
+  geom.computeVertexNormals();
+
+  // Auto-center: translate so XY center is at origin, Z-min at 0
+  const pos = geom.attributes.position;
+  const box = new THREE.Box3().setFromBufferAttribute(pos);
+  const cx = (box.min.x + box.max.x) / 2;
+  const cy = (box.min.y + box.max.y) / 2;
+  const minZ = box.min.z;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(i, pos.getX(i) - cx, pos.getY(i) - cy, pos.getZ(i) - minZ);
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+
+  originalGeometry = geom.clone();
+  rotX = 0; rotY = 0; rotZ = 0;
+
+  const faces = pos.count / 3;
+  const colors = new Float32Array(pos.count * 3);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+
+  for (let i = 0; i < faces; i++) {
+    A.fromBufferAttribute(pos, i * 3);
+    B.fromBufferAttribute(pos, i * 3 + 1);
+    C.fromBufferAttribute(pos, i * 3 + 2);
+    const N = new THREE.Vector3().subVectors(C, B).cross(new THREE.Vector3().subVectors(A, B)).normalize();
+    const isOverhang = N.z < 0;
+    const col = isOverhang ? new THREE.Color(0xe63946) : new THREE.Color(0x449D9F);
+    for (let v = 0; v < 3; v++) {
+      colors[(i * 3 + v) * 3] = col.r;
+      colors[(i * 3 + v) * 3 + 1] = col.g;
+      colors[(i * 3 + v) * 3 + 2] = col.b;
+    }
+  }
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: 0.1, roughness: 0.5 });
+  const mesh = new THREE.Mesh(geom, mat);
+  meshGroup.add(mesh);
+  loadedMesh = mesh;
+  meshBounds = new THREE.Box3().setFromObject(mesh);
+  const center = meshBounds.getCenter(new THREE.Vector3());
+  const size = meshBounds.getSize(new THREE.Vector3());
+  fitIsometric(center, Math.max(size.x, size.y, size.z));
+  updateBoundingBox();
+}
+
+// ---- Bounding-box overlay ----
+function makeBboxSprite(text, color = '#449D9F') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.beginPath(); ctx.roundRect(4, 4, 248, 56, 8); ctx.fill();
+  ctx.strokeStyle = color; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(4, 4, 248, 56, 8); ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.font = 'bold 28px "JetBrains Mono","Roboto Mono",monospace';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 34);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(30, 7.5, 1);
+  return sprite;
+}
+
+function makeBboxLine(p1, p2, color = '#449D9F') {
+  const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+  const mat = new THREE.LineDashedMaterial({ color, dashSize: 2, gapSize: 1.5, transparent: true, opacity: 0.5, depthTest: false });
+  const line = new THREE.Line(geom, mat);
+  line.computeLineDistances();
+  return line;
+}
+
+function updateBoundingBox() {
+  bboxGroup.clear();
+  if (!loadedMesh) return;
+  const box = new THREE.Box3().setFromObject(loadedMesh);
+  const { min, max } = box;
+  const c = box.getCenter(new THREE.Vector3());
+
+  const corners = [
+    new THREE.Vector3(min.x, min.y, min.z),
+    new THREE.Vector3(max.x, min.y, min.z),
+    new THREE.Vector3(max.x, max.y, min.z),
+    new THREE.Vector3(min.x, max.y, min.z),
+    new THREE.Vector3(min.x, min.y, max.z),
+    new THREE.Vector3(max.x, min.y, max.z),
+    new THREE.Vector3(max.x, max.y, max.z),
+    new THREE.Vector3(min.x, max.y, max.z)
+  ];
+  const edges = [
+    [0,1],[1,2],[2,3],[3,0],
+    [4,5],[5,6],[6,7],[7,4],
+    [0,4],[1,5],[2,6],[3,7]
+  ];
+  for (const [i,j] of edges) {
+    bboxGroup.add(makeBboxLine(corners[i], corners[j]));
+  }
+
+  const dim = box.getSize(new THREE.Vector3());
+  const sprW = makeBboxSprite('W ' + dim.x.toFixed(1), '#e11d48');
+  sprW.position.set(c.x, min.y, min.z); bboxGroup.add(sprW);
+  const sprL = makeBboxSprite('L ' + dim.y.toFixed(1), '#16a34a');
+  sprL.position.set(max.x, c.y, min.z); bboxGroup.add(sprL);
+  const sprH = makeBboxSprite('H ' + dim.z.toFixed(1), '#2563eb');
+  sprH.position.set(max.x, min.y, c.z); bboxGroup.add(sprH);
+}
+
+function clearAll() {
+  meshGroup.clear(); pathGroup.clear(); bboxGroup.clear();
+  loadedMesh = null; lastPaths = []; lastPathData = []; gcodeArea.value = '';
+  meshBounds = null; statsRow.style.display = 'none'; originalGeometry = null;
+  rotX = 0; rotY = 0; rotZ = 0; centeringOffset.set(0, 0, 0);
+}
+
+// ---- Rotation ----
+function updateMesh() {
+  if (!originalGeometry || !loadedMesh) return;
+  const geom = originalGeometry.clone();
+  const pos = geom.attributes.position;
+
+  // Compute center of geometry
+  geom.computeBoundingBox();
+  const cn = new THREE.Vector3();
+  geom.boundingBox.getCenter(cn);
+
+  // Build rotation matrix
+  const euler = new THREE.Euler(rotX * Math.PI / 180, rotY * Math.PI / 180, rotZ * Math.PI / 180, 'XYZ');
+  const rotMat = new THREE.Matrix4().makeRotationFromEuler(euler);
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i) - cn.x, pos.getY(i) - cn.y, pos.getZ(i) - cn.z);
+    v.applyMatrix4(rotMat);
+    pos.setXYZ(i, v.x + cn.x + centeringOffset.x, v.y + cn.y + centeringOffset.y, v.z + cn.z + centeringOffset.z);
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+
+  const faces = pos.count / 3;
+  const colors = new Float32Array(pos.count * 3);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let i = 0; i < faces; i++) {
+    A.fromBufferAttribute(pos, i * 3);
+    B.fromBufferAttribute(pos, i * 3 + 1);
+    C.fromBufferAttribute(pos, i * 3 + 2);
+    const N = new THREE.Vector3().subVectors(C, B).cross(new THREE.Vector3().subVectors(A, B)).normalize();
+    const col = N.z < 0 ? new THREE.Color(0xe63946) : new THREE.Color(0x449D9F);
+    for (let vv = 0; vv < 3; vv++) {
+      colors[(i * 3 + vv) * 3] = col.r;
+      colors[(i * 3 + vv) * 3 + 1] = col.g;
+      colors[(i * 3 + vv) * 3 + 2] = col.b;
+    }
+  }
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: 0.1, roughness: 0.5 });
+  const mesh = new THREE.Mesh(geom, mat);
+  meshGroup.clear();
+  meshGroup.add(mesh);
+  loadedMesh = mesh;
+  meshBounds = new THREE.Box3().setFromObject(mesh);
+  const center = meshBounds.getCenter(new THREE.Vector3());
+  const size = meshBounds.getSize(new THREE.Vector3());
+  fitIsometric(center, Math.max(size.x, size.y, size.z));
+  updateBoundingBox();
+}
+
+// ---- Resize Model ----
+function scaleMesh(fx, fy, fz) {
+  if (!originalGeometry || !loadedMesh) return;
+  const scaled = originalGeometry.clone();
+  const pos = scaled.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(i, pos.getX(i) * fx, pos.getY(i) * fy, pos.getZ(i) * fz);
+  }
+  pos.needsUpdate = true;
+  scaled.computeVertexNormals();
+  originalGeometry = scaled.clone();
+  updateMesh();
+}
+
+function getDimensions() {
+  if (!loadedMesh) return { x: 0, y: 0, z: 0 };
+  const box = new THREE.Box3().setFromObject(loadedMesh);
+  return box.getSize(new THREE.Vector3());
+}
+
+function populateResizeModal() {
+  if (!loadedMesh) return;
+  const dim = getDimensions();
+  resizeW.value = dim.x.toFixed(3);
+  resizeL.value = dim.y.toFixed(3);
+  resizeH.value = dim.z.toFixed(3);
+}
+
+function onLinkedDimChange(changedId) {
+  if (!resizeLinked.checked) return;
+  const dim = getDimensions();
+  const w = parseFloat(resizeW.value) || dim.x;
+  const l = parseFloat(resizeL.value) || dim.y;
+  const h = parseFloat(resizeH.value) || dim.z;
+  if (changedId === 'resizeW') {
+    const r = w / dim.x;
+    resizeL.value = (dim.y * r).toFixed(3);
+    resizeH.value = (dim.z * r).toFixed(3);
+  } else if (changedId === 'resizeL') {
+    const r = l / dim.y;
+    resizeW.value = (dim.x * r).toFixed(3);
+    resizeH.value = (dim.z * r).toFixed(3);
+  } else if (changedId === 'resizeH') {
+    const r = h / dim.z;
+    resizeW.value = (dim.x * r).toFixed(3);
+    resizeL.value = (dim.y * r).toFixed(3);
+  }
+}
+
+resizeBtn.addEventListener('click', () => {
+  if (!loadedMesh) { showError('Load an STL file first.'); return; }
+  populateResizeModal();
+  resizeLinked.checked = true;
+  resizeModal.show();
+});
+
+resizeW.addEventListener('input', () => onLinkedDimChange('resizeW'));
+resizeL.addEventListener('input', () => onLinkedDimChange('resizeL'));
+resizeH.addEventListener('input', () => onLinkedDimChange('resizeH'));
+
+resizeApplyBtn.addEventListener('click', () => {
+  if (!loadedMesh) { showError('Load an STL file first.'); return; }
+  const nw = parseFloat(resizeW.value), nl = parseFloat(resizeL.value), nh = parseFloat(resizeH.value);
+  if (!nw || !nl || !nh || nw <= 0 || nl <= 0 || nh <= 0) { showError('All dimensions must be positive.'); return; }
+  const dim = getDimensions();
+  scaleMesh(nw / dim.x, nl / dim.y, nh / dim.z);
+  centerOnBed();
+  resizeModal.hide();
+  showCompletion(`Resized to ${nw.toFixed(1)} × ${nl.toFixed(1)} × ${nh.toFixed(1)} mm`);
+});
+
+// ---- Rotation Modal ----
+function openRotateModal() {
+  if (!loadedMesh) { showError('Load an STL file first.'); return; }
+  rotXInput.value = rotX;
+  rotYInput.value = rotY;
+  rotZInput.value = rotZ;
+  rotateModal.show();
+}
+
+function applyRotation() {
+  rotX = parseFloat(rotXInput.value) || 0;
+  rotY = parseFloat(rotYInput.value) || 0;
+  rotZ = parseFloat(rotZInput.value) || 0;
+  updateMesh();
+  centerOnBed();
+}
+
+rotateBtn.addEventListener('click', openRotateModal);
+
+rotXInput.addEventListener('input', applyRotation);
+rotYInput.addEventListener('input', applyRotation);
+rotZInput.addEventListener('input', applyRotation);
+
+document.querySelectorAll('.rot-inc').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const axis = btn.dataset.axis;
+    const amount = parseFloat(btn.dataset.amount);
+    const input = axis === 'x' ? rotXInput : axis === 'y' ? rotYInput : rotZInput;
+    input.value = (parseFloat(input.value) || 0) + amount;
+    applyRotation();
+  });
+});
+
+rotResetBtn.addEventListener('click', () => {
+  rotXInput.value = 0; rotYInput.value = 0; rotZInput.value = 0;
+  applyRotation();
+});
+
+// ---- Center on bed ----
+function centerOnBed() {
+  if (!loadedMesh) return;
+  const bbox = new THREE.Box3().setFromObject(loadedMesh);
+  const cx = (bbox.min.x + bbox.max.x) / 2;
+  const cy = (bbox.min.y + bbox.max.y) / 2;
+  const minZ = bbox.min.z;
+  if (Math.abs(cx) < 0.001 && Math.abs(cy) < 0.001 && Math.abs(minZ) < 0.001) return;
+  centeringOffset.x -= cx;
+  centeringOffset.y -= cy;
+  centeringOffset.z -= minZ;
+  updateMesh();
+}
+
+const centerBtn = document.getElementById('centerBtn');
+centerBtn.addEventListener('click', () => {
+  if (!loadedMesh) { showError('Load an STL file first.'); return; }
+  centerOnBed();
+  showCompletion('Model centered on bed');
+});
+
+// ---- Workers ----
+const camWorker = new Worker('worker.cam.js');
+
+camWorker.onmessage = function(e) {
+  const msg = e.data;
+  if (msg.cmd === 'progress') {
+    if (msg.percent > 0 && progressModalEl.style.display !== 'block') showProgressModal();
+    updateProgress(msg.phase, msg.percent);
+  } else if (msg.cmd === 'rasterResult') {
+    hideProgressModal();
+    displayPaths(msg);
+  } else if (msg.cmd === 'error') {
+    hideProgressModal();
+    showError(msg.message);
+  } else if (msg.cmd === 'debug') {
+    console.log('[CAM Debug]', msg);
+  }
+};
+camWorker.onerror = function(err) {
+  hideProgressModal();
+  showError('Worker crashed: ' + (err.message || err));
+};
+
+// ---- Prepare triangles for transfer ----
+function getTriangles() {
+  if (!loadedMesh) return null;
+  const geom = loadedMesh.geometry.clone();
+  const ni = geom.index ? geom.toNonIndexed() : geom;
+  const arr = new Float32Array(ni.attributes.position.array);
+  return { triangles: arr, triCount: arr.length / 9 };
+}
+
+// ---- Generate ----
+genBtn.addEventListener('click', () => {
+  if (!loadedMesh) { showError('Load an STL file first.'); return; }
+  pathGroup.clear(); lastPaths = []; lastPathData = []; gcodeArea.value = '';
+  const data = getTriangles();
+  if (!data) return;
+  lastGenStart = performance.now();
+
+  const dia = parseFloat(diaInput.value);
+  const stepover = parseFloat(stepoverInput.value);
+  const dir = dirInput.value;
+  const bbox = new THREE.Box3().setFromObject(loadedMesh);
+
+  const bboxSimple = {
+    minX: bbox.min.x, maxX: bbox.max.x,
+    minY: bbox.min.y, maxY: bbox.max.y,
+    minZ: bbox.min.z, maxZ: bbox.max.z
+  };
+
+  const margin = parseFloat(marginInput.value) || 0;
+  camWorker.postMessage({
+    cmd: 'finishing',
+    triangles: data.triangles, triCount: data.triCount,
+    bbox: bboxSimple, dia, stepover, direction: dir, margin
+  }, [data.triangles.buffer]);
+});
+
+// ---- Display results ----
+function displayPaths(msg) {
+  const paths = msg.paths || [];
+  pathGroup.clear();
+  lastPaths = [];
+  lastPathData = paths;
+
+  if (!paths.length) { showError('No toolpaths generated.'); return; }
+
+  let totalPoints = 0;
+  let totalLen3D = 0;
+
+  for (const p of paths) {
+    let pts;
+    if (Array.isArray(p[0])) {
+      pts = [];
+      for (const seg of p) {
+        for (let i = 0; i < seg.length; i += 3) {
+          pts.push(new THREE.Vector3(seg[i], seg[i + 1], seg[i + 2]));
+        }
+      }
+    } else {
+      pts = [];
+      for (let i = 0; i < p.length; i += 3) {
+        pts.push(new THREE.Vector3(p[i], p[i + 1], p[i + 2]));
+      }
+    }
+    if (pts.length < 2) continue;
+    lastPaths.push(pts);
+    totalPoints += pts.length;
+    for (let i = 1; i < pts.length; i++) {
+      totalLen3D += pts[i].distanceTo(pts[i - 1]);
+    }
+
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+    const line = new THREE.Line(geom, new THREE.LineBasicMaterial({ color: 0xFF6600, transparent: true, opacity: 0.6 }));
+    pathGroup.add(line);
+  }
+
+  const elapsed = (performance.now() - lastGenStart).toFixed(0);
+  statPaths.textContent = lastPaths.length;
+  statPoints.textContent = totalPoints.toLocaleString();
+  statLength.textContent = totalLen3D.toFixed(1) + 'mm';
+  statTime.textContent = elapsed + 'ms';
+  statsRow.style.display = 'flex';
+  showCompletion(`Generated ${lastPaths.length} paths (${totalPoints.toLocaleString()} pts, ${elapsed}ms)`);
+}
+
+// ---- G-code export ----
+function exportGcode(segments, { feed = 800, plunge = 200, safeZ = 5 } = {}) {
+  if (!segments || !segments.length) return '';
+  const lines = [];
+  lines.push('G21 ; mm mode');
+  lines.push('G90 ; absolute positioning');
+  lines.push('G94 ; feed per minute');
+  lines.push(`G0 Z${safeZ.toFixed(3)} ; safe Z`);
+
+  for (const seg of segments) {
+    if (seg.length < 2) continue;
+    const first = seg[0];
+    lines.push(`G0 X${first.x.toFixed(4)} Y${first.y.toFixed(4)}`);
+    if (first.z < safeZ) lines.push(`G1 Z${first.z.toFixed(4)} F${plunge}`);
+    for (let i = 1; i < seg.length; i++) {
+      const p = seg[i];
+      lines.push(`G1 X${p.x.toFixed(4)} Y${p.y.toFixed(4)} Z${p.z.toFixed(4)} F${feed}`);
+    }
+    lines.push(`G0 Z${safeZ.toFixed(3)}`);
+  }
+  lines.push('M30 ; end program');
+  return lines.join('\n');
+}
+
+exportBtn.addEventListener('click', () => {
+  if (!lastPaths.length) { showError('No toolpaths to export.'); return; }
+  const g = exportGcode(lastPaths);
+  gcodeArea.value = g;
+  const blob = new Blob([g], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'toolpaths.nc';
+  a.click(); URL.revokeObjectURL(url);
+});
+
+viewTopBtn.addEventListener('click', () => {
+  if (!loadedMesh) return;
+  const box = new THREE.Box3().setFromObject(loadedMesh);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  setCameraTop(center, Math.max(size.x, size.y, size.z));
+});
+viewTopBtnOverlay.addEventListener('click', viewTopBtn.click.bind(viewTopBtn));
+
+// ---- Modal helpers ----
+const progressModalEl = document.getElementById('progressModal');
+const progressBar = document.getElementById('progressBar');
+const progressText = document.getElementById('progressText');
+const progressTitle = document.getElementById('progressTitle');
+const errorModal = new bootstrap.Modal(document.getElementById('errorModal'));
+const errorText = document.getElementById('errorText');
+const toastEl = document.getElementById('completionToast');
+const completionToast = new bootstrap.Toast(toastEl, { delay: 4000 });
+const completionText = document.getElementById('completionText');
+
+function showProgressModal() {
+  progressBar.style.width = '0%'; progressText.textContent = 'Starting...'; progressTitle.textContent = 'Processing...';
+  progressModalEl.classList.add('show');
+  progressModalEl.style.display = 'block';
+  document.body.classList.add('modal-open');
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop fade show';
+  backdrop.id = 'progressBackdrop';
+  document.body.appendChild(backdrop);
+}
+function updateProgress(phase, percent) {
+  progressBar.style.width = percent + '%'; progressText.textContent = phase;
+  progressTitle.textContent = `Processing... ${Math.round(percent)}%`;
+}
+function hideProgressModal() {
+  progressModalEl.classList.remove('show');
+  progressModalEl.style.display = 'none';
+  document.body.classList.remove('modal-open');
+  const bd = document.getElementById('progressBackdrop');
+  if (bd) bd.remove();
+}
+function showError(m) { errorText.textContent = m; errorModal.show(); }
+function showCompletion(m) { completionText.textContent = m; completionToast.show(); }
+</script>
+</body>
+</html>
